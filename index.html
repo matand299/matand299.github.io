@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>בחירת כתבות להרחבה</title>
+<!--
+  The "choose stories to expand" page of the Romania energy news email (published with
+  GitHub Pages from the matand299.github.io repository; source kept in
+  Romania-Electricity-Prices/apps-script/expand-page/). The email's button opens it with the
+  email's id, bullets, recipients and the Google Apps Script address in the link. The send
+  button posts the choice to that script, which starts the expansion workflow. The request
+  is made without Google sign-in cookies, so it works however many Google accounts the
+  browser is signed in to.
+-->
+<style>
+  body { margin:0; background:#f3f4f6; font-family:Arial,Helvetica,sans-serif; color:#1f2328; }
+  .card { max-width:640px; margin:16px auto; background:#fff; border:1px solid #d0d7de; padding:20px 18px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .muted { color:#57606a; font-size:14px; margin:0 0 14px; }
+  label.item { display:flex; gap:10px; align-items:flex-start; padding:10px 8px; border-bottom:1px solid #eaeef2; font-size:16px; line-height:24px; cursor:pointer; }
+  label.item input { width:20px; height:20px; margin-top:2px; flex:none; }
+  .all { margin:10px 0 4px; font-size:14px; }
+  .who { margin:16px 0 8px; font-size:15px; }
+  .who label { display:block; padding:4px 0; }
+  button { background:#1f5fbf; color:#fff; border:0; border-radius:4px; padding:12px 18px; font-size:16px; font-weight:bold; cursor:pointer; width:100%; }
+  button:disabled { background:#8a8f98; }
+  #status { margin-top:12px; font-size:15px; line-height:23px; }
+  .ok { color:#1a7f37; } .err { color:#c62828; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <h1>בחירת כתבות להרחבה</h1>
+  <p class="muted">סמנו שורה אחת או יותר. יישלח מייל אחד עם סיכום מורחב בעברית של כל מה שסימנתם.</p>
+  <div id="items"></div>
+  <div class="all"><label><input type="checkbox" id="all"> סימון הכול</label></div>
+  <div class="who"><strong>למי לשלוח?</strong><div id="who"></div></div>
+  <button id="send">שליחת הסיכום המורחב</button>
+  <div id="status"></div>
+</div>
+<script>
+(function () {
+  var SCRIPT = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+  var card = document.getElementById('card');
+
+  function fail(text) {
+    card.innerHTML = '';
+    var p = document.createElement('p');
+    p.style.fontSize = '16px';
+    p.textContent = text;
+    card.appendChild(p);
+  }
+
+  function readLink() {
+    var p = new URLSearchParams(location.search).get('p');
+    if (!p) return null;
+    try {
+      var b64 = p.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var bytes = Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
+      var data = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+      if (!/^\d{12}$/.test(String(data.e)) || !Array.isArray(data.t) || !Array.isArray(data.r)) return null;
+      if (!SCRIPT.test(String(data.s || ''))) return null;
+      return {
+        e: String(data.e),
+        t: data.t.slice(0, 10).map(String),
+        r: data.r.map(String).filter(function (r) { return r.indexOf('@') > 0; }),
+        s: String(data.s)
+      };
+    } catch (err) {
+      return null;
+    }
+  }
+
+  var data = readLink();
+  if (!data) { fail('הקישור לא תקין. פתחו אותו שוב מהכפתור במייל.'); return; }
+
+  var items = document.getElementById('items');
+  data.t.forEach(function (line, i) {
+    var label = document.createElement('label'); label.className = 'item';
+    var box = document.createElement('input'); box.type = 'checkbox'; box.value = i + 1; box.className = 'pick';
+    var text = document.createElement('span'); text.textContent = line;
+    label.appendChild(box); label.appendChild(text); items.appendChild(label);
+  });
+  var who = document.getElementById('who');
+  data.r.forEach(function (address) {
+    var label = document.createElement('label');
+    var radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'who'; radio.value = address;
+    if (data.r.length === 1) radio.checked = true;
+    label.appendChild(radio); label.appendChild(document.createTextNode(' ' + address)); who.appendChild(label);
+  });
+
+  function boxes() { return Array.prototype.slice.call(document.querySelectorAll('.pick')); }
+  document.getElementById('all').addEventListener('change', function (e) {
+    boxes().forEach(function (b) { b.checked = e.target.checked; });
+  });
+
+  var status = document.getElementById('status');
+  var button = document.getElementById('send');
+  function say(text, ok) { status.textContent = text; status.className = ok ? 'ok' : 'err'; }
+
+  button.addEventListener('click', function () {
+    var picked = boxes().filter(function (b) { return b.checked; }).map(function (b) { return Number(b.value); });
+    var chosen = document.querySelector('input[name="who"]:checked');
+    if (!picked.length) { say('סמנו לפחות שורה אחת.', false); return; }
+    if (!chosen) { say('בחרו למי לשלוח.', false); return; }
+    button.disabled = true; status.className = ''; status.textContent = 'שולח את הבקשה...';
+    // A plain-text body keeps this a "simple" request (no CORS preflight); no cookies are sent.
+    fetch(data.s, {
+      method: 'POST',
+      body: JSON.stringify({ e: data.e, items: picked, to: chosen.value }),
+      credentials: 'omit',
+      redirect: 'follow'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { say(j.message || 'הבקשה התקבלה.', j.ok !== false); })
+      .catch(function () { say('משהו השתבש בשליחת הבקשה. נסו שוב בעוד רגע.', false); })
+      .then(function () { button.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>
