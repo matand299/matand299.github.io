@@ -112,7 +112,8 @@ const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const PARA_GAP_MS = 3000;
 const IS_ANDROID = /Android/i.test(navigator.userAgent);   // באנדרואיד מצב רציף משכפל טקסט, לכן מאזינים משפט-משפט ומתחילים מחדש
-let lastFinalText = '', lastFinalTime = 0;          // שתיקה ארוכה מזה פותחת פסקה חדשה
+let lastFinalText = '', lastFinalTime = 0;
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);          // שתיקה ארוכה מזה פותחת פסקה חדשה
 const main = $('main');
 
 let rec = null, running = false, lastFinalAt = 0, curBlock = null;
@@ -255,7 +256,9 @@ function startRec(){
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
-    else if (e.error === 'service-not-allowed'){ stop(); setStatus('שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
+    else if (e.error === 'service-not-allowed'){ stop(); setStatus(IS_IOS
+      ? 'באייפון צריך להפעיל הכתבה: הגדרות ← כללי ← מקלדת ← "הפעל הכתבה" (וגם Siri אם מתבקש), ואז לרענן את הדף.'
+      : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
   rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
