@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>תמלול חי</title>
+<meta http-equiv="Cache-Control" content="no-cache">
 <style>
   :root{--bg:#121416;--panel:#1a1d20;--text:#e9e7e3;--muted:#8b9095;--line:#ffffff1f;--accent:#3f9a9c;--danger:#c25b55;--fs:22px}
   body.light{--bg:#f6f5f2;--panel:#ffffff;--text:#1d1f21;--muted:#6b7075;--line:#00000022;--accent:#2f7f81}
@@ -280,7 +281,7 @@ function startRec(){
       : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
-  rec.onend = () => { dbg('end'); if (running) setTimeout(() => { try { rec.start(); dbg('restart'); } catch(err){ dbg('restart failed ' + err.message); stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); } }, 30); };
+  rec.onend = () => { dbg('end'); if (running) setTimeout(() => { try { rec.start(); dbg('restart'); } catch(err){ dbg('restart failed ' + err.message); stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); } }, 250); };
   rec.start();
 }
 
