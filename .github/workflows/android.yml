@@ -1,0 +1,56 @@
+name: Build Android app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build signed APK
+        id: build
+        working-directory: android-app
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee ../build-log.txt
+
+      - name: Publish APK and build status
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p live
+          if [ "${{ steps.build.outcome }}" = "success" ]; then
+            cp android-app/app/build/outputs/apk/release/app-release.apk live/transcribe.apk
+            echo "SUCCESS run ${GITHUB_RUN_NUMBER} commit ${GITHUB_SHA}" > android-build-status.txt
+            git add live/transcribe.apk
+          else
+            { echo "FAILED run ${GITHUB_RUN_NUMBER} commit ${GITHUB_SHA}"; echo; grep -E "error:|e: |FAILURE|What went wrong" -A3 build-log.txt | head -80; echo; echo "----- last lines -----"; tail -60 build-log.txt; } > android-build-status.txt
+          fi
+          git add android-build-status.txt
+          git commit -m "Android build ${GITHUB_RUN_NUMBER}: ${{ steps.build.outcome }}" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main
