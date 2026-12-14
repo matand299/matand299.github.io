@@ -254,7 +254,8 @@ function startRec(){
     withStick(() => { $('live').textContent = interim; });
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){ stop(); setStatus('אין גישה למיקרופון. אשר גישה בדפדפן.'); }
+    if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
+    else if (e.error === 'service-not-allowed'){ stop(); setStatus('שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
   rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
@@ -263,6 +264,18 @@ function startRec(){
 
 async function start(){
   if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. פתח ב-Google Chrome.'); return; }
+  // בקשת הרשאת מיקרופון מפורשת, כדי שהדפדפן יציג את חלון האישור
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach(t => t.stop());
+    } catch(e){
+      setStatus(e.name === 'NotAllowedError'
+        ? 'המיקרופון חסום: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן. אם אין אפשרות כזו: הגדרות הטלפון ← אפליקציות ← Chrome ← הרשאות ← מיקרופון ← אפשר.'
+        : 'לא נמצא מיקרופון זמין (' + e.name + ')');
+      return;
+    }
+  }
   running = true;
   $('start').textContent = '■ עצור'; $('start').classList.add('on');
   setStatus('מאזין…', true);
