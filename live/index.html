@@ -258,7 +258,7 @@ function startRec(){
     if (e.error === 'not-allowed' && IS_IOS && $('log').children.length){ stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); }
     else if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
     else if (e.error === 'service-not-allowed'){ stop(); setStatus(IS_IOS
-      ? 'זיהוי הדיבור חסום באייפון: ודא שהכתבה פעילה (הגדרות ← כללי ← מקלדת) ושגם Siri פעיל (הגדרות ← Siri), ורענן את הדף.'
+      ? 'זיהוי הדיבור חסום באייפון [' + e.error + (e.message ? ': ' + e.message : '') + ']. בדוק: הגדרות ← פרטיות ואבטחה ← זיהוי דיבור, ו-הגדרות ← אפליקציות ← Safari ← מיקרופון.'
       : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
