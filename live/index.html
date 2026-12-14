@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>תמלול חי</title>
+<style>
+  :root{--bg:#121416;--panel:#1a1d20;--text:#e9e7e3;--muted:#8b9095;--line:#ffffff1f;--accent:#3f9a9c;--danger:#c25b55;--fs:22px}
+  body.light{--bg:#f6f5f2;--panel:#ffffff;--text:#1d1f21;--muted:#6b7075;--line:#00000022;--accent:#2f7f81}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column}
+  header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  button,select,input{font:inherit;font-size:14px;background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px}
+  select option{background:var(--panel);color:var(--text)}
+  button{cursor:pointer}
+  button:hover{border-color:var(--muted)}
+  #start{background:var(--accent);border-color:var(--accent);color:#fff;min-width:96px}
+  #start.on{background:var(--danger);border-color:var(--danger)}
+  #reset.armed{background:var(--danger);border-color:var(--danger);color:#fff}
+  #status{font-size:13px;color:var(--muted);margin-inline-start:auto;display:flex;align-items:center;gap:6px}
+  #dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  #dot.live{background:#e0544c;animation:p 1.4s infinite}
+  @keyframes p{50%{opacity:.3}}
+  #settings{display:none;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);font-size:14px}
+  #settings.open{display:flex}
+  #settings label{display:flex;align-items:center;gap:6px;color:var(--muted)}
+  #apikey{width:230px;direction:ltr}
+  #model{width:150px;direction:ltr}
+  main{flex:1;overflow-y:auto;padding:22px 26px 90px}
+  #log:empty::before{content:"לחץ על \"התחל\" והמלל יתחיל להצטבר כאן. הוא יישאר עד שתלחץ על \"איפוס\".";color:var(--muted);font-size:16px}
+  .block{margin:0 0 24px;max-width:960px}
+  .orig{direction:ltr;text-align:left;color:var(--muted);font-size:calc(var(--fs)*.78);line-height:1.5;margin:0 0 6px}
+  .tr{font-size:var(--fs);line-height:1.65;margin:0}
+  .tr:empty{display:none}
+  .pending{opacity:.45}
+  .err{color:var(--danger);font-size:.75em}
+  #live{direction:ltr;text-align:left;color:var(--muted);font-style:italic;font-size:calc(var(--fs)*.78);min-height:1.5em;max-width:960px}
+  body.mode-tr .orig, body.mode-tr #live{display:none}
+  body.mode-orig .tr{display:none}
+  body.mode-orig .orig, body.mode-orig #live{font-size:var(--fs);color:var(--text)}
+  #jump{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:none;background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 14px #0005}
+  @media (max-width:640px){
+    header{padding:8px 10px;gap:6px}
+    button,select,input{font-size:16px;padding:10px 12px}
+    #start{flex:1}
+    #status{width:100%;margin:0;order:9}
+    #settings label{width:100%;justify-content:space-between}
+    #apikey,#model{width:62%}
+    main{padding:14px 14px 90px}
+    #jump{bottom:calc(16px + env(safe-area-inset-bottom))}
+  }
+</style>
+</head>
+<body>
+<header>
+  <button id="start">▶ התחל</button>
+  <select id="lang" title="השפה שמדברים">
+    <option value="ro-RO">רומנית</option>
+    <option value="en-US">אנגלית</option>
+    <option value="ru-RU">רוסית</option>
+    <option value="ar-IL">ערבית</option>
+    <option value="fr-FR">צרפתית</option>
+    <option value="de-DE">גרמנית</option>
+    <option value="es-ES">ספרדית</option>
+    <option value="it-IT">איטלקית</option>
+    <option value="hu-HU">הונגרית</option>
+    <option value="uk-UA">אוקראינית</option>
+    <option value="pl-PL">פולנית</option>
+    <option value="bg-BG">בולגרית</option>
+    <option value="tr-TR">טורקית</option>
+    <option value="pt-PT">פורטוגזית</option>
+    <option value="he-IL">עברית (תמלול בלבד)</option>
+  </select>
+  <button id="reset" title="מוחק את כל המלל שנצבר">איפוס</button>
+  <button id="copy" title="מעתיק את כל המלל ללוח">העתק הכל</button>
+  <button id="gear" title="הגדרות">⚙ הגדרות</button>
+  <span id="status"><span id="dot"></span><span id="statusText">מוכן</span></span>
+</header>
+
+<div id="settings">
+  <label>תרגום:
+    <select id="engine">
+      <option value="claude">Claude (מפתח API)</option>
+      <option value="chrome">מובנה ב-Chrome (חינם)</option>
+      <option value="none">בלי תרגום</option>
+    </select>
+  </label>
+  <label class="claude-only">מפתח API: <input id="apikey" type="password" placeholder="sk-ant-..."></label>
+  <label class="claude-only">מודל: <input id="model" value="claude-haiku-5-5"></label>
+  <label>תצוגה:
+    <select id="mode">
+      <option value="both">מקור + תרגום</option>
+      <option value="tr">תרגום בלבד</option>
+      <option value="orig">מקור בלבד</option>
+    </select>
+  </label>
+  <label>גודל טקסט: <input id="fs" type="range" min="14" max="40" value="22"></label>
+  <label>ערכת צבעים:
+    <select id="theme"><option value="dark">כהה</option><option value="light">בהיר</option></select>
+  </label>
+</div>
+
+<main id="main">
+  <div id="log"></div>
+  <div id="live"></div>
+</main>
+<button id="jump">↓ לטקסט האחרון</button>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const PARA_GAP_MS = 3000;
+const IS_ANDROID = /Android/i.test(navigator.userAgent);   // באנדרואיד מצב רציף משכפל טקסט, לכן מאזינים משפט-משפט ומתחילים מחדש
+let lastFinalText = '', lastFinalTime = 0;          // שתיקה ארוכה מזה פותחת פסקה חדשה
+const main = $('main');
+
+let rec = null, running = false, lastFinalAt = 0, curBlock = null;
+let segs = [];                     // היסטוריה קצרה להקשר בתרגום
+let chromeTr = null, chromeTrKey = '';
+let wakeLock = null, resetTimer = null;
+
+/* ---------- הגדרות נשמרות ---------- */
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('lt_'+k); return v === null ? d : v; }catch(_){ return d; } },
+  set(k, v){ try{ localStorage.setItem('lt_'+k, v); }catch(_){} }
+};
+['lang','engine','apikey','model','mode','fs','theme'].forEach(k => {
+  const el = $(k); el.value = store.get(k, el.value);
+  el.addEventListener('input', () => { store.set(k, el.value); applySettings(); });
+});
+function applySettings(){
+  document.body.classList.toggle('light', $('theme').value === 'light');
+  document.body.classList.remove('mode-tr','mode-orig');
+  if ($('mode').value !== 'both') document.body.classList.add('mode-' + $('mode').value);
+  document.documentElement.style.setProperty('--fs', $('fs').value + 'px');
+  const claude = $('engine').value === 'claude';
+  document.querySelectorAll('.claude-only').forEach(e => e.style.display = claude ? '' : 'none');
+}
+applySettings();
+$('gear').onclick = () => $('settings').classList.toggle('open');
+if (!store.get('apikey','') && $('engine').value === 'claude') $('settings').classList.add('open');
+
+function setStatus(t, live){ $('statusText').textContent = t; $('dot').classList.toggle('live', !!live); }
+
+/* ---------- גלילה: נצמד למטה רק אם אתה כבר למטה ---------- */
+const atBottom = () => main.scrollHeight - main.scrollTop - main.clientHeight < 60;
+function withStick(fn){
+  const stick = atBottom();
+  fn();
+  if (stick) main.scrollTop = main.scrollHeight;
+  else if ($('log').children.length) $('jump').style.display = 'block';
+}
+main.addEventListener('scroll', () => { if (atBottom()) $('jump').style.display = 'none'; });
+$('jump').onclick = () => { main.scrollTop = main.scrollHeight; $('jump').style.display = 'none'; };
+
+/* ---------- הוספת משפט סופי ---------- */
+function newBlock(){
+  const b = document.createElement('div');
+  b.className = 'block';
+  b.innerHTML = '<p class="orig" dir="auto"></p><p class="tr"></p>';
+  $('log').appendChild(b);
+  return b;
+}
+function addFinal(text){
+  const now = Date.now();
+  if (!curBlock || now - lastFinalAt > PARA_GAP_MS) curBlock = newBlock();
+  lastFinalAt = now;
+
+  const o = document.createElement('span');
+  o.textContent = text + ' ';
+  curBlock.querySelector('.orig').appendChild(o);
+
+  const engine = $('engine').value;
+  const isHebrew = $('lang').value.startsWith('he');
+  if (engine === 'none' || isHebrew) return;
+
+  const t = document.createElement('span');
+  t.className = 'pending';
+  t.textContent = '… ';
+  curBlock.querySelector('.tr').appendChild(t);
+
+  const ctx = segs.slice(-4).join(' ');
+  segs.push(text); if (segs.length > 20) segs.shift();
+
+  translate(text, ctx).then(r => {
+    withStick(() => { t.textContent = r + ' '; t.className = ''; });
+  }).catch(e => {
+    withStick(() => { t.textContent = '[שגיאת תרגום] '; t.className = 'err'; t.title = e.message; });
+    setStatus('שגיאת תרגום: ' + e.message.slice(0, 80), running);
+  });
+}
+
+/* ---------- תרגום ---------- */
+async function translate(text, ctx){
+  return $('engine').value === 'chrome' ? chromeTranslate(text) : claudeTranslate(text, ctx);
+}
+async function ensureChrome(){
+  const src = $('lang').value.split('-')[0];
+  const key = src + '>he';
+  if (chromeTr && chromeTrKey === key) return chromeTr;
+  if (!('Translator' in self)) throw new Error('הדפדפן לא תומך בתרגום מובנה. עבור ל-Claude בהגדרות.');
+  const av = await Translator.availability({ sourceLanguage: src, targetLanguage: 'he' });
+  if (av === 'unavailable') throw new Error('צמד השפות לא זמין בתרגום המובנה. עבור ל-Claude בהגדרות.');
+  chromeTr = await Translator.create({
+    sourceLanguage: src, targetLanguage: 'he',
+    monitor(m){ m.addEventListener('downloadprogress', e => setStatus('מוריד מודל תרגום ' + Math.round(e.loaded * 100) + '%', running)); }
+  });
+  chromeTrKey = key;
+  return chromeTr;
+}
+async function chromeTranslate(text){ return (await ensureChrome()).translate(text); }
+
+async function claudeTranslate(text, ctx){
+  const key = $('apikey').value.trim();
+  if (!key) throw new Error('חסר מפתח API בהגדרות');
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: $('model').value.trim() || 'claude-haiku-5-5',
+      max_tokens: 800,
+      system: 'You translate live speech transcripts into natural, fluent Hebrew. The input comes from automatic speech recognition and may contain recognition errors or missing punctuation; infer the intended meaning. Reply with the Hebrew translation only: no notes, no quotes, no original text.',
+      messages: [{ role: 'user', content: (ctx ? 'Earlier context (do not translate): ' + ctx + '\n\n' : '') + 'Translate: ' + text }]
+    })
+  });
+  if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
+  const j = await res.json();
+  return j.content.map(c => c.text || '').join('').trim();
+}
+
+/* ---------- זיהוי דיבור ---------- */
+function startRec(){
+  rec = new SR();
+  rec.lang = $('lang').value;
+  rec.continuous = !IS_ANDROID;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++){
+      const r = e.results[i];
+      if (r.isFinal){
+        const tx = r[0].transcript.trim();
+        const dup = tx === lastFinalText && Date.now() - lastFinalTime < 4000;
+        if (tx && !dup){ lastFinalText = tx; lastFinalTime = Date.now(); withStick(() => addFinal(tx)); }
+      } else interim += r[0].transcript;
+    }
+    withStick(() => { $('live').textContent = interim; });
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){ stop(); setStatus('אין גישה למיקרופון. אשר גישה בדפדפן.'); }
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
+  };
+  rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
+  rec.start();
+}
+
+async function start(){
+  if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. פתח ב-Google Chrome.'); return; }
+  running = true;
+  $('start').textContent = '■ עצור'; $('start').classList.add('on');
+  setStatus('מאזין…', true);
+  if ($('engine').value === 'chrome' && !$('lang').value.startsWith('he')) ensureChrome().catch(e => setStatus(e.message, true));
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){}
+  startRec();
+}
+function stop(){
+  running = false;
+  try { rec && rec.stop(); } catch(_){}
+  $('start').textContent = '▶ התחל'; $('start').classList.remove('on');
+  $('live').textContent = '';
+  setStatus('עצור');
+  try { wakeLock && wakeLock.release(); } catch(_){}
+  wakeLock = null;
+}
+$('start').onclick = () => running ? stop() : start();
+$('lang').addEventListener('change', () => { chromeTr = null; if (running){ try { rec.abort(); } catch(_){} } });
+document.addEventListener('visibilitychange', async () => {
+  if (running && document.visibilityState === 'visible'){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){} }
+});
+
+/* ---------- איפוס (לחיצה כפולה לאישור) ---------- */
+$('reset').onclick = () => {
+  const btn = $('reset');
+  if (!resetTimer){
+    btn.textContent = 'לחץ שוב לאישור'; btn.classList.add('armed');
+    resetTimer = setTimeout(() => { resetTimer = null; btn.textContent = 'איפוס'; btn.classList.remove('armed'); }, 3000);
+    return;
+  }
+  clearTimeout(resetTimer); resetTimer = null;
+  btn.textContent = 'איפוס'; btn.classList.remove('armed');
+  $('log').innerHTML = ''; $('live').textContent = '';
+  segs = []; curBlock = null; lastFinalAt = 0;
+  $('jump').style.display = 'none';
+};
+
+/* ---------- העתקה ---------- */
+$('copy').onclick = async () => {
+  const text = [...document.querySelectorAll('.block')].map(b => {
+    const o = b.querySelector('.orig').textContent.trim();
+    const t = b.querySelector('.tr').textContent.trim();
+    return t ? o + '\n' + t : o;
+  }).join('\n\n');
+  try { await navigator.clipboard.writeText(text); setStatus('הועתק ללוח', running); }
+  catch(_){ setStatus('ההעתקה נכשלה', running); }
+};
+</script>
+</body>
+</html>
