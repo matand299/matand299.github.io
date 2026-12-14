@@ -39,6 +39,8 @@
   body.mode-tr .orig, body.mode-tr #live{display:none}
   body.mode-orig .tr{display:none}
   body.mode-orig .orig, body.mode-orig #live{font-size:var(--fs);color:var(--text)}
+  #dbg{display:none;width:100%;direction:ltr;text-align:left;font:12px/1.4 ui-monospace,monospace;color:var(--muted);white-space:pre-wrap}
+  body.debug #dbg{display:block}
   #jump{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:none;background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 14px #0005}
   @media (max-width:640px){
     header{padding:8px 10px;gap:6px}
@@ -76,6 +78,7 @@
   <button id="copy" title="מעתיק את כל המלל ללוח">העתק הכל</button>
   <button id="gear" title="הגדרות">⚙ הגדרות</button>
   <span id="status"><span id="dot"></span><span id="statusText">מוכן</span></span>
+  <div id="dbg"></div>
 </header>
 
 <div id="settings">
@@ -142,6 +145,15 @@ applySettings();
 $('gear').onclick = () => $('settings').classList.toggle('open');
 if (!store.get('apikey','') && $('engine').value === 'claude') $('settings').classList.add('open');
 
+const dbgLines = [];
+if (location.hash === '#debug') document.body.classList.add('debug');
+function dbg(m){
+  if (!document.body.classList.contains('debug')) return;
+  const d = new Date();
+  dbgLines.push(d.toTimeString().slice(0,8) + ' ' + m);
+  if (dbgLines.length > 12) dbgLines.shift();
+  $('dbg').textContent = dbgLines.join('\n');
+}
 function setStatus(t, live){ $('statusText').textContent = t; $('dot').classList.toggle('live', !!live); }
 
 /* ---------- גלילה: נצמד למטה רק אם אתה כבר למטה ---------- */
@@ -239,10 +251,12 @@ async function claudeTranslate(text, ctx){
 function startRec(){
   rec = new SR();
   rec.lang = $('lang').value;
-  rec.continuous = !IS_ANDROID;
+  rec.continuous = !(IS_ANDROID || IS_IOS);   // בטלפונים: משפט-משפט עם התחלה מחדש אוטומטית
+  ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch'].forEach(ev => rec.addEventListener(ev, () => dbg(ev)));
   rec.interimResults = true;
   rec.maxAlternatives = 1;
   rec.onresult = e => {
+    dbg('result #' + e.resultIndex + '/' + e.results.length + ' final=' + e.results[e.results.length-1].isFinal + ' "' + e.results[e.results.length-1][0].transcript.slice(0,40) + '"');
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++){
       const r = e.results[i];
@@ -255,6 +269,7 @@ function startRec(){
     withStick(() => { $('live').textContent = interim; });
   };
   rec.onerror = e => {
+    dbg('error ' + e.error + (e.message ? ' ' + e.message : ''));
     if (e.error === 'not-allowed' && IS_IOS && $('log').children.length){ stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); }
     else if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
     else if (e.error === 'service-not-allowed'){ stop(); setStatus(IS_IOS
@@ -262,7 +277,7 @@ function startRec(){
       : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
-  rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){ stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); } }, 200); };
+  rec.onend = () => { dbg('end'); if (running) setTimeout(() => { try { rec.start(); dbg('restart'); } catch(err){ dbg('restart failed ' + err.message); stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); } }, 200); };
   rec.start();
 }
 
@@ -270,6 +285,7 @@ function start(){
   if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. באנדרואיד פתח ב-Chrome, באייפון ב-Safari.'); return; }
   // חייבים להפעיל את ההאזנה מיד בלחיצה, בלי המתנה לפני. אחרת אייפון חוסם אותה
   running = true;
+  dbg('ua ' + (IS_IOS ? 'iOS' : IS_ANDROID ? 'Android' : 'desktop') + ' lang=' + $('lang').value);
   try { startRec(); }
   catch(e){ running = false; setStatus('לא ניתן להתחיל: ' + e.message); return; }
   $('start').textContent = '■ עצור'; $('start').classList.add('on');
