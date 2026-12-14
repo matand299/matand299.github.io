@@ -25,8 +25,8 @@
   #settings{display:none;gap:14px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line);font-size:14px}
   #settings.open{display:flex}
   #settings label{display:flex;align-items:center;gap:6px;color:var(--muted)}
-  #apikey,#azkey{width:230px;direction:ltr}
-  #model,#azregion{width:150px;direction:ltr}
+  #apikey{width:230px;direction:ltr}
+  #model{width:150px;direction:ltr}
   main{flex:1;overflow-y:auto;padding:22px 26px 90px}
   #log:empty::before{content:"לחץ על \"התחל\" והמלל יתחיל להצטבר כאן. הוא יישאר עד שתלחץ על \"איפוס\".";color:var(--muted);font-size:16px}
   .block{margin:0 0 24px;max-width:960px}
@@ -46,7 +46,7 @@
     #start{flex:1}
     #status{width:100%;margin:0;order:9}
     #settings label{width:100%;justify-content:space-between}
-    #apikey,#model,#azkey,#azregion{width:62%}
+    #apikey,#model{width:62%}
     main{padding:14px 14px 90px}
     #jump{bottom:calc(16px + env(safe-area-inset-bottom))}
   }
@@ -79,25 +79,14 @@
 </header>
 
 <div id="settings">
-  <label>מנוע תמלול:
-    <select id="recog">
-      <option value="auto">אוטומטי</option>
-      <option value="azure">Azure (שקט, אנדרואיד + אייפון)</option>
-      <option value="browser">של הדפדפן (חינם)</option>
-    </select>
-  </label>
-  <label class="az-only">מפתח Azure: <input id="azkey" type="password" placeholder="מפתח Speech מ-Azure"></label>
-  <label class="az-only">אזור Azure: <input id="azregion" value="westeurope"></label>
   <label>תרגום:
     <select id="engine">
-      <option value="auto">אוטומטי</option>
       <option value="claude">Claude (מפתח API)</option>
-      <option value="azure">Azure (יחד עם התמלול)</option>
       <option value="chrome">מובנה ב-Chrome (חינם)</option>
       <option value="none">בלי תרגום</option>
     </select>
   </label>
-  <label class="claude-only">מפתח Claude: <input id="apikey" type="password" placeholder="sk-ant-..."></label>
+  <label class="claude-only">מפתח API: <input id="apikey" type="password" placeholder="sk-ant-..."></label>
   <label class="claude-only">מודל: <input id="model" value="claude-haiku-5-5"></label>
   <label>תצוגה:
     <select id="mode">
@@ -119,56 +108,26 @@
 <button id="jump">↓ לטקסט האחרון</button>
 
 <script>
-/* ================================================================
-   מפתחות מובנים (לא חובה). אם תדביק כאן מפתח, לא יהיה צורך להזין אותו בהגדרות.
-   אל תעלה לאינטרנט קובץ שיש בו מפתחות.
-   ================================================================ */
-const BUILT_IN_API_KEY   = '';     // מפתח Claude, מתחיל ב-sk-ant-
-const BUILT_IN_AZURE_KEY = '';      // מפתח Azure Speech
-const BUILT_IN_AZURE_REGION = 'westeurope';  // האזור של משאב ה-Azure
-/* ================================================================ */
-
 const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const AZ_SDK = 'https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.53.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js';
-const PARA_GAP_MS = 3000;   // שתיקה ארוכה מזה פותחת פסקה חדשה
-const IS_ANDROID = /Android/i.test(navigator.userAgent);
-const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const PARA_GAP_MS = 3000;
+const IS_ANDROID = /Android/i.test(navigator.userAgent);   // באנדרואיד מצב רציף משכפל טקסט, לכן מאזינים משפט-משפט ומתחילים מחדש
+let lastFinalText = '', lastFinalTime = 0;
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);          // שתיקה ארוכה מזה פותחת פסקה חדשה
 const main = $('main');
 
-let rec = null, azRec = null, running = false, lastFinalAt = 0, curBlock = null;
-let lastFinalText = '', lastFinalTime = 0;
-let segs = [];
+let rec = null, running = false, lastFinalAt = 0, curBlock = null;
+let segs = [];                     // היסטוריה קצרה להקשר בתרגום
 let chromeTr = null, chromeTrKey = '';
-let wakeLock = null, resetTimer = null, azLoading = null;
-
-const builtInKey   = () => (/^sk-ant-/.test(BUILT_IN_API_KEY.trim()) ? BUILT_IN_API_KEY.trim() : '');
-const builtInAzure = () => (/^[A-Za-z0-9]{20,}$/.test(BUILT_IN_AZURE_KEY.trim()) ? BUILT_IN_AZURE_KEY.trim() : '');
-const claudeKey = () => builtInKey() || $('apikey').value.trim();
-const azureKey  = () => builtInAzure() || $('azkey').value.trim();
-const azureRegion = () => (builtInAzure() ? BUILT_IN_AZURE_REGION : $('azregion').value).trim().toLowerCase().replace(/\s+/g, '');
-
-/* מה בפועל רץ, לפי הבחירה והמפתחות הקיימים */
-function resolveRecog(){
-  const v = $('recog').value;
-  if (v === 'auto') return azureKey() ? 'azure' : 'browser';
-  return v;
-}
-function resolveTrans(){
-  const v = $('engine').value, r = resolveRecog();
-  if (v === 'auto') return r === 'azure' ? 'azure' : (claudeKey() ? 'claude' : 'chrome');
-  if (v === 'azure' && r !== 'azure') return claudeKey() ? 'claude' : 'chrome';
-  return v;
-}
+let wakeLock = null, resetTimer = null;
 
 /* ---------- הגדרות נשמרות ---------- */
 const store = {
   get(k, d){ try{ const v = localStorage.getItem('lt_'+k); return v === null ? d : v; }catch(_){ return d; } },
   set(k, v){ try{ localStorage.setItem('lt_'+k, v); }catch(_){} }
 };
-['lang','recog','azkey','azregion','engine','apikey','model','mode','fs','theme'].forEach(k => {
+['lang','engine','apikey','model','mode','fs','theme'].forEach(k => {
   const el = $(k); el.value = store.get(k, el.value);
-  if (!el.value && el.tagName === 'SELECT') el.selectedIndex = 0;
   el.addEventListener('input', () => { store.set(k, el.value); applySettings(); });
 });
 function applySettings(){
@@ -176,15 +135,12 @@ function applySettings(){
   document.body.classList.remove('mode-tr','mode-orig');
   if ($('mode').value !== 'both') document.body.classList.add('mode-' + $('mode').value);
   document.documentElement.style.setProperty('--fs', $('fs').value + 'px');
-  const showClaude = !builtInKey() && !['chrome','none','azure'].includes($('engine').value);
-  const showAzure  = !builtInAzure() && $('recog').value !== 'browser';
-  document.querySelectorAll('.claude-only').forEach(e => e.style.display = showClaude ? '' : 'none');
-  document.querySelectorAll('.az-only').forEach(e => e.style.display = showAzure ? '' : 'none');
-  if (resolveRecog() === 'azure') loadAzureSdk().catch(() => {});
+  const claude = $('engine').value === 'claude';
+  document.querySelectorAll('.claude-only').forEach(e => e.style.display = claude ? '' : 'none');
 }
 applySettings();
 $('gear').onclick = () => $('settings').classList.toggle('open');
-if (!azureKey() && !claudeKey()) $('settings').classList.add('open');
+if (!store.get('apikey','') && $('engine').value === 'claude') $('settings').classList.add('open');
 
 function setStatus(t, live){ $('statusText').textContent = t; $('dot').classList.toggle('live', !!live); }
 
@@ -207,7 +163,7 @@ function newBlock(){
   $('log').appendChild(b);
   return b;
 }
-function addFinal(text, readyTranslation){
+function addFinal(text){
   const now = Date.now();
   if (!curBlock || now - lastFinalAt > PARA_GAP_MS) curBlock = newBlock();
   lastFinalAt = now;
@@ -216,19 +172,19 @@ function addFinal(text, readyTranslation){
   o.textContent = text + ' ';
   curBlock.querySelector('.orig').appendChild(o);
 
-  const trans = resolveTrans();
-  if (trans === 'none' || $('lang').value.startsWith('he')) return;
+  const engine = $('engine').value;
+  const isHebrew = $('lang').value.startsWith('he');
+  if (engine === 'none' || isHebrew) return;
 
   const t = document.createElement('span');
-  curBlock.querySelector('.tr').appendChild(t);
-  if (trans === 'azure'){ t.textContent = (readyTranslation || '') + ' '; return; }
-
   t.className = 'pending';
   t.textContent = '… ';
+  curBlock.querySelector('.tr').appendChild(t);
+
   const ctx = segs.slice(-4).join(' ');
   segs.push(text); if (segs.length > 20) segs.shift();
 
-  translate(trans, text, ctx).then(r => {
+  translate(text, ctx).then(r => {
     withStick(() => { t.textContent = r + ' '; t.className = ''; });
   }).catch(e => {
     withStick(() => { t.textContent = '[שגיאת תרגום] '; t.className = 'err'; t.title = e.message; });
@@ -237,16 +193,16 @@ function addFinal(text, readyTranslation){
 }
 
 /* ---------- תרגום ---------- */
-async function translate(trans, text, ctx){
-  return trans === 'chrome' ? chromeTranslate(text) : claudeTranslate(text, ctx);
+async function translate(text, ctx){
+  return $('engine').value === 'chrome' ? chromeTranslate(text) : claudeTranslate(text, ctx);
 }
 async function ensureChrome(){
   const src = $('lang').value.split('-')[0];
   const key = src + '>he';
   if (chromeTr && chromeTrKey === key) return chromeTr;
-  if (!('Translator' in self)) throw new Error('הדפדפן לא תומך בתרגום מובנה. הזן מפתח Claude או Azure בהגדרות.');
+  if (!('Translator' in self)) throw new Error('הדפדפן לא תומך בתרגום מובנה. עבור ל-Claude בהגדרות.');
   const av = await Translator.availability({ sourceLanguage: src, targetLanguage: 'he' });
-  if (av === 'unavailable') throw new Error('צמד השפות לא זמין בתרגום המובנה. הזן מפתח Claude או Azure בהגדרות.');
+  if (av === 'unavailable') throw new Error('צמד השפות לא זמין בתרגום המובנה. עבור ל-Claude בהגדרות.');
   chromeTr = await Translator.create({
     sourceLanguage: src, targetLanguage: 'he',
     monitor(m){ m.addEventListener('downloadprogress', e => setStatus('מוריד מודל תרגום ' + Math.round(e.loaded * 100) + '%', running)); }
@@ -257,8 +213,8 @@ async function ensureChrome(){
 async function chromeTranslate(text){ return (await ensureChrome()).translate(text); }
 
 async function claudeTranslate(text, ctx){
-  const key = claudeKey();
-  if (!key) throw new Error('חסר מפתח Claude בהגדרות');
+  const key = $('apikey').value.trim();
+  if (!key) throw new Error('חסר מפתח API בהגדרות');
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -279,61 +235,11 @@ async function claudeTranslate(text, ctx){
   return j.content.map(c => c.text || '').join('').trim();
 }
 
-/* ---------- מנוע Azure: שקט, עובד באנדרואיד ובאייפון ---------- */
-function loadAzureSdk(){
-  if (window.SpeechSDK) return Promise.resolve();
-  if (azLoading) return azLoading;
-  // קודם עותק שיושב ליד הדף באתר, ואם אין, מהרשת
-  const urls = (location.protocol.startsWith('http') ? ['azsdk.js'] : []).concat([AZ_SDK]);
-  const tryLoad = i => new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = urls[i]; s.async = true;
-    s.onload = () => window.SpeechSDK ? ok() : fail();
-    s.onerror = () => fail();
-    document.head.appendChild(s);
-  }).catch(() => {
-    if (i + 1 < urls.length) return tryLoad(i + 1);
-    azLoading = null; throw new Error('טעינת רכיב Azure נכשלה. בדוק חיבור לאינטרנט.');
-  });
-  azLoading = tryLoad(0);
-  return azLoading;
-}
-function azErr(details){
-  const d = String(details || '');
-  if (/401|1006|unauthori|authentic|subscription/i.test(d)) return 'מפתח Azure או האזור שגויים. בדוק אותם בהגדרות.';
-  if (/permission|notallowed|microphone/i.test(d)) return 'אין גישה למיקרופון. אשר גישה בדפדפן ורענן.';
-  return 'Azure: ' + d.slice(0, 120);
-}
-function startAzure(){
-  const sdk = window.SpeechSDK;
-  const src = $('lang').value;
-  const tgt = src.startsWith('he') ? 'en' : 'he';
-  const cfg = sdk.SpeechTranslationConfig.fromSubscription(azureKey(), azureRegion());
-  cfg.speechRecognitionLanguage = src;
-  cfg.addTargetLanguage(tgt);
-  const audio = sdk.AudioConfig.fromDefaultMicrophoneInput();
-  azRec = new sdk.TranslationRecognizer(cfg, audio);
-  azRec.recognizing = (s, e) => { withStick(() => { $('live').textContent = e.result.text || ''; }); };
-  azRec.recognized = (s, e) => {
-    const R = sdk.ResultReason;
-    if (e.result.reason !== R.TranslatedSpeech && e.result.reason !== R.RecognizedSpeech) return;
-    const tx = (e.result.text || '').trim();
-    if (!tx) return;
-    let he = '';
-    try { he = tgt === 'he' ? (e.result.translations.get('he') || '') : ''; } catch(_){}
-    withStick(() => { $('live').textContent = ''; addFinal(tx, he); });
-  };
-  azRec.canceled = (s, e) => {
-    if (e.reason === sdk.CancellationReason.Error){ const m = azErr(e.errorDetails); stop(); setStatus(m); }
-  };
-  azRec.startContinuousRecognitionAsync(() => {}, err => { const m = azErr(err); stop(); setStatus(m); });
-}
-
-/* ---------- מנוע הדפדפן ---------- */
-function startBrowserRec(){
+/* ---------- זיהוי דיבור ---------- */
+function startRec(){
   rec = new SR();
   rec.lang = $('lang').value;
-  rec.continuous = !IS_ANDROID;   // באנדרואיד מצב רציף משכפל טקסט, לכן מאזינים משפט-משפט ומתחילים מחדש
+  rec.continuous = !IS_ANDROID;
   rec.interimResults = true;
   rec.maxAlternatives = 1;
   rec.onresult = e => {
@@ -349,58 +255,40 @@ function startBrowserRec(){
     withStick(() => { $('live').textContent = interim; });
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל ליד הכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
+    if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
     else if (e.error === 'service-not-allowed'){ stop(); setStatus(IS_IOS
-      ? 'באייפון מנוע הדפדפן דורש הכתבה: הגדרות ← כללי ← מקלדת ← "הפעל הכתבה". לחלופין הזן מפתח Azure בהגדרות.'
-      : 'שירות זיהוי הדיבור של Google חסום במכשיר. ודא שאפליקציית Google מופעלת, או הזן מפתח Azure בהגדרות.'); }
+      ? 'באייפון צריך להפעיל הכתבה: הגדרות ← כללי ← מקלדת ← "הפעל הכתבה" (וגם Siri אם מתבקש), ואז לרענן את הדף.'
+      : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
-  rec.onend = () => { if (running && rec) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
+  rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
   rec.start();
 }
-async function startBrowser(){
-  if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. הזן מפתח Azure בהגדרות כדי שיעבוד בכל דפדפן.'); $('settings').classList.add('open'); return; }
+
+async function start(){
+  if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. פתח ב-Google Chrome.'); return; }
+  // בקשת הרשאת מיקרופון מפורשת, כדי שהדפדפן יציג את חלון האישור
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       s.getTracks().forEach(t => t.stop());
     } catch(e){
       setStatus(e.name === 'NotAllowedError'
-        ? 'המיקרופון חסום: לחץ על הסמל ליד הכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן. אם אין אפשרות כזו: הגדרות הטלפון ← אפליקציות ← הדפדפן ← הרשאות ← מיקרופון ← אפשר.'
+        ? 'המיקרופון חסום: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן. אם אין אפשרות כזו: הגדרות הטלפון ← אפליקציות ← Chrome ← הרשאות ← מיקרופון ← אפשר.'
         : 'לא נמצא מיקרופון זמין (' + e.name + ')');
       return;
     }
   }
-  markRunning();
-  if (resolveTrans() === 'chrome' && !$('lang').value.startsWith('he')) ensureChrome().catch(e => setStatus(e.message, true));
-  startBrowserRec();
-}
-
-/* ---------- התחלה ועצירה ---------- */
-function markRunning(){
   running = true;
   $('start').textContent = '■ עצור'; $('start').classList.add('on');
   setStatus('מאזין…', true);
-  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {});
-}
-function start(){
-  if (resolveRecog() === 'azure'){
-    if (!azureKey()){ setStatus('חסר מפתח Azure בהגדרות'); $('settings').classList.add('open'); return; }
-    if (!window.SpeechSDK){
-      setStatus('טוען רכיב Azure…');
-      loadAzureSdk().then(() => setStatus('מוכן. לחץ שוב על "התחל".')).catch(e => setStatus(e.message));
-      return;
-    }
-    try { startAzure(); } catch(e){ setStatus(azErr(e.message)); return; }   // מופעל ישירות מהלחיצה, כדי שאייפון יאשר את המיקרופון
-    markRunning();
-    return;
-  }
-  startBrowser();
+  if ($('engine').value === 'chrome' && !$('lang').value.startsWith('he')) ensureChrome().catch(e => setStatus(e.message, true));
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){}
+  startRec();
 }
 function stop(){
   running = false;
-  if (rec){ const r = rec; rec = null; try { r.stop(); } catch(_){} }
-  if (azRec){ const a = azRec; azRec = null; try { a.stopContinuousRecognitionAsync(() => a.close(), () => a.close()); } catch(_){} }
+  try { rec && rec.stop(); } catch(_){}
   $('start').textContent = '▶ התחל'; $('start').classList.remove('on');
   $('live').textContent = '';
   setStatus('עצור');
@@ -408,14 +296,9 @@ function stop(){
   wakeLock = null;
 }
 $('start').onclick = () => running ? stop() : start();
-$('lang').addEventListener('change', () => {
-  chromeTr = null;
-  if (!running) return;
-  if (azRec){ stop(); setStatus('השפה שונתה. לחץ "התחל".'); }
-  else if (rec){ try { rec.abort(); } catch(_){} }
-});
-document.addEventListener('visibilitychange', () => {
-  if (running && document.visibilityState === 'visible' && navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {});
+$('lang').addEventListener('change', () => { chromeTr = null; if (running){ try { rec.abort(); } catch(_){} } });
+document.addEventListener('visibilitychange', async () => {
+  if (running && document.visibilityState === 'visible'){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){} }
 });
 
 /* ---------- איפוס (לחיצה כפולה לאישור) ---------- */
