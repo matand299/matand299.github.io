@@ -116,7 +116,7 @@ const $ = id => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const PARA_GAP_MS = 3000;
 const IS_ANDROID = /Android/i.test(navigator.userAgent);   // באנדרואיד מצב רציף משכפל טקסט, לכן מאזינים משפט-משפט ומתחילים מחדש
-let lastFinalText = '', lastFinalTime = 0, lastInterim = '';
+let lastFinalText = '', lastFinalTime = 0, lastInterim = '', lastActivity = 0;
 const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);          // שתיקה ארוכה מזה פותחת פסקה חדשה
 const main = $('main');
 
@@ -253,10 +253,11 @@ function startRec(){
   rec = new SR();
   rec.lang = $('lang').value;
   rec.continuous = !(IS_ANDROID || IS_IOS);   // בטלפונים: משפט-משפט עם התחלה מחדש אוטומטית
-  ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch'].forEach(ev => rec.addEventListener(ev, () => dbg(ev)));
+  ['start','audiostart','soundstart','speechstart','speechend','soundend','audioend','nomatch'].forEach(ev => rec.addEventListener(ev, () => { dbg(ev); if (ev !== 'audioend') lastActivity = Date.now(); }));
   rec.interimResults = true;
   rec.maxAlternatives = 1;
   rec.onresult = e => {
+    lastActivity = Date.now();
     dbg('result #' + e.resultIndex + '/' + e.results.length + ' final=' + e.results[e.results.length-1].isFinal + ' "' + e.results[e.results.length-1][0].transcript.slice(0,40) + '"');
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++){
@@ -308,6 +309,10 @@ function stop(){
   wakeLock = null;
 }
 $('start').onclick = () => running ? stop() : start();
+setInterval(() => {
+  if (!running || !rec || !(IS_IOS || IS_ANDROID)) return;
+  if (Date.now() - lastActivity > 8000){ dbg('watchdog restart'); lastActivity = Date.now(); try { rec.abort(); } catch(_){} }
+}, 2000);
 $('lang').addEventListener('change', () => { chromeTr = null; if (running){ try { rec.abort(); } catch(_){} } });
 document.addEventListener('visibilitychange', async () => {
   if (running && document.visibilityState === 'visible'){ try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){} }
