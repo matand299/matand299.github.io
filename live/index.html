@@ -255,36 +255,27 @@ function startRec(){
     withStick(() => { $('live').textContent = interim; });
   };
   rec.onerror = e => {
-    if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
+    if (e.error === 'not-allowed' && IS_IOS && $('log').children.length){ stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); }
+    else if (e.error === 'not-allowed'){ stop(); setStatus('המיקרופון חסום לאתר הזה: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן את הדף.'); }
     else if (e.error === 'service-not-allowed'){ stop(); setStatus(IS_IOS
-      ? 'באייפון צריך להפעיל הכתבה: הגדרות ← כללי ← מקלדת ← "הפעל הכתבה" (וגם Siri אם מתבקש), ואז לרענן את הדף.'
+      ? 'זיהוי הדיבור חסום באייפון: ודא שהכתבה פעילה (הגדרות ← כללי ← מקלדת) ושגם Siri פעיל (הגדרות ← Siri), ורענן את הדף.'
       : 'שירות זיהוי הדיבור של Google חסום במכשיר: ודא שאפליקציית Google מופעלת ויש לה הרשאת מיקרופון.'); }
     else if (e.error !== 'no-speech' && e.error !== 'aborted') setStatus('שגיאה: ' + e.error, running);
   };
-  rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){} }, 200); };
+  rec.onend = () => { if (running) setTimeout(() => { try { rec.start(); } catch(_){ stop(); setStatus('ההאזנה נעצרה. לחץ "התחל" כדי להמשיך.'); } }, 200); };
   rec.start();
 }
 
-async function start(){
-  if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. פתח ב-Google Chrome.'); return; }
-  // בקשת הרשאת מיקרופון מפורשת, כדי שהדפדפן יציג את חלון האישור
-  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia){
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.getTracks().forEach(t => t.stop());
-    } catch(e){
-      setStatus(e.name === 'NotAllowedError'
-        ? 'המיקרופון חסום: לחץ על הסמל משמאל לכתובת ← הרשאות ← מיקרופון ← אפשר, ורענן. אם אין אפשרות כזו: הגדרות הטלפון ← אפליקציות ← Chrome ← הרשאות ← מיקרופון ← אפשר.'
-        : 'לא נמצא מיקרופון זמין (' + e.name + ')');
-      return;
-    }
-  }
+function start(){
+  if (!SR){ setStatus('הדפדפן לא תומך בזיהוי דיבור. באנדרואיד פתח ב-Chrome, באייפון ב-Safari.'); return; }
+  // חייבים להפעיל את ההאזנה מיד בלחיצה, בלי המתנה לפני. אחרת אייפון חוסם אותה
   running = true;
+  try { startRec(); }
+  catch(e){ running = false; setStatus('לא ניתן להתחיל: ' + e.message); return; }
   $('start').textContent = '■ עצור'; $('start').classList.add('on');
   setStatus('מאזין…', true);
   if ($('engine').value === 'chrome' && !$('lang').value.startsWith('he')) ensureChrome().catch(e => setStatus(e.message, true));
-  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch(_){}
-  startRec();
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {});
 }
 function stop(){
   running = false;
